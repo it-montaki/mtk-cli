@@ -72,9 +72,42 @@ jobs:
           }
           wsl.exe -d $distro -u root -- bash -lc 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y docker.io'
           if ($LASTEXITCODE -ne 0) { throw "apt docker.io exited $LASTEXITCODE" }
-          $dockerdLog = Join-Path $env:RUNNER_TEMP 'dockerd.log'
-          $dockerdErr = Join-Path $env:RUNNER_TEMP 'dockerd.err'
-          Start-Process -FilePath wsl.exe -ArgumentList @('-d', $distro, '-u', 'root', '--', 'dockerd', '-H', 'tcp://0.0.0.0:2375', '-H', 'unix:///var/run/docker.sock') -WindowStyle Hidden -RedirectStandardOutput $dockerdLog -RedirectStandardError $dockerdErr
+          # The package starts dockerd on the WSL socket. Restart it on TCP so
+          # the Windows docker client can reach the Linux engine.
+          $startSh = Join-Path $env:RUNNER_TEMP 'start-dockerd.sh'
+          $bash = @'
+          set -eu
+          bin=$(command -v dockerd)
+          if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+            systemctl disable --now docker.socket >/dev/null 2>&1 || true
+            mkdir -p /etc/systemd/system/docker.service.d
+            cat > /etc/systemd/system/docker.service.d/tcp.conf <<EOF
+          [Unit]
+          Requires=
+          After=network-online.target
+          [Service]
+          ExecStart=
+          ExecStart=$bin -H tcp://0.0.0.0:2375
+          EOF
+            systemctl daemon-reload
+            systemctl restart docker
+            exit 0
+          fi
+          if [ -f /var/run/docker.pid ]; then
+            kill "$(cat /var/run/docker.pid)" || true
+          fi
+          pkill dockerd || true
+          rm -f /var/run/docker.pid /var/run/docker.sock
+          sleep 1
+          nohup "$bin" -H tcp://0.0.0.0:2375 -H unix:///var/run/docker.sock >/var/log/dockerd.log 2>&1 &
+          '@
+          # GitHub strips the run block's indent, so the here-string body still
+          # has ten spaces. Drop them before bash sees the script.
+          $bash = (($bash -replace "`r","") -split "`n" | ForEach-Object { $_.TrimStart() }) -join "`n"
+          [System.IO.File]::WriteAllText($startSh, $bash.Trim() + "`n")
+          $wslSh = ((wsl.exe -d $distro -u root -- wslpath -a "$startSh") -replace "`0","").Trim()
+          wsl.exe -d $distro -u root -- bash $wslSh
+          if ($LASTEXITCODE -ne 0) { throw "dockerd restart exited $LASTEXITCODE" }
           $env:DOCKER_HOST = 'tcp://127.0.0.1:2375'
           $linux = $false
           for ($i = 0; $i -lt 40; $i++) {
@@ -84,7 +117,8 @@ jobs:
           }
           if (-not $linux) {
             Write-Output 'Linux dockerd did not accept connections'
-            Get-Content $dockerdErr -Tail 80 -ErrorAction SilentlyContinue
+            wsl.exe -d $distro -u root -- journalctl -u docker --no-pager -n 80
+            wsl.exe -d $distro -u root -- tail -n 80 /var/log/dockerd.log
             exit 1
           }
 
