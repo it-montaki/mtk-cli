@@ -63,7 +63,7 @@ func Prepare(dir string) (Result, error) {
 	} else if !os.IsNotExist(statErr) {
 		return Result{}, statErr
 	}
-	updated, generated := fillDocumentKeys(string(current))
+	updated, generated := fillDocumentKeys(normalizeNewlines(string(current)))
 	updated, pointed := pointLocalServices(updated)
 	result := Result{FirebaseBlocksBoot: firebaseBlocks(updated)}
 	if generated {
@@ -77,6 +77,11 @@ func Prepare(dir string) (Result, error) {
 		result.Wrote = true
 	}
 	return result, nil
+}
+
+func normalizeNewlines(text string) string {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	return strings.ReplaceAll(text, "\r", "\n")
 }
 
 func fillDocumentKeys(text string) (string, bool) {

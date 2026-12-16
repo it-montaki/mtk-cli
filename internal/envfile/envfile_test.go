@@ -69,6 +69,32 @@ func TestPrepareGeneratesDocumentKeysAndKeepsFirebasePlaceholder(t *testing.T) {
 	}
 }
 
+func TestPrepareReplacesWindowsPlaceholders(t *testing.T) {
+	dir := t.TempDir()
+	example := "DOCUMENT_ENCRYPTION_KEY=replace-with-a-base64-encoded-32-byte-key\r\n" +
+		"DOCUMENT_BLIND_INDEX_KEY=replace-with-a-different-base64-encoded-32-byte-key\r\n"
+	if err := os.WriteFile(filepath.Join(dir, ".env.example"), []byte(example), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := Prepare(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Wrote {
+		t.Fatal("crlf example was not written")
+	}
+	text, err := os.ReadFile(filepath.Join(dir, ".env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(text)
+	if strings.Contains(body, "\r") || strings.Contains(body, "replace-with-") {
+		t.Fatalf("windows placeholders stayed:\n%s", body)
+	}
+	assertKey(t, body, "DOCUMENT_ENCRYPTION_KEY")
+	assertKey(t, body, "DOCUMENT_BLIND_INDEX_KEY")
+}
+
 func TestPrepareAcceptsServiceAccount(t *testing.T) {
 	dir := t.TempDir()
 	example := "FIREBASE_CREDENTIALS={\"type\":\"service_account\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nabc\\n-----END PRIVATE KEY-----\\n\"}\n" +
