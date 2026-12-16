@@ -20,6 +20,11 @@ mtk setup
 
 Se o comando pedir login, abra o link, digite o código e rode mtk setup de novo.
 Se o comando disser que falta o Docker, instale pelo link que ele mostrar e rode mtk setup de novo.
+Se mtk setup terminar sem erro, siga o relatório até o health responder.
+Abra outro terminal e deixe este comando rodando:
+mtk fake up
+No terminal do repositório montaki-api, inicie a API como o relatório mandar.
+Confira com: curl -fsS http://localhost:3000/health
 Não clone repositórios, não instale Node e não edite .env por conta própria.
 ```
 
@@ -35,7 +40,7 @@ From an empty directory, `mtk setup` does the following and stops at the first f
 4. Uses an existing `gh` login or an existing SSH key. Otherwise it runs `gh auth login` and exits until that login is finished.
 5. Clones `it-montaki/montaki-api`, `montaki-app`, `montaki-web`, and `montaki-backoffice` on `develop`, and `montaki-skills` and `montaki-docs` on `master`. A checkout that is already there keeps its current branch.
 6. Runs `npm ci` in `montaki-api`, `npx yarn@1.22.22 install --frozen-lockfile` in the three Yarn repositories, and `npm install` in `montaki-docs`.
-7. Copies each `.env.example` to `.env` when `.env` is absent. The two document keys in `montaki-api` are replaced with random 32-byte values, which is what that example says to generate. Firebase, Twilio, and payment values are not invented.
+7. Copies each `.env.example` to `.env` when `.env` is absent. The two document keys in `montaki-api` are replaced with random 32-byte values, which is what that example says to generate. When the Twilio token is still the example, setup writes `TWILIO_API_BASE_URL=http://127.0.0.1:4010`. When `FIREBASE_CREDENTIALS` is present but is not a service account, setup writes `FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`. When `PAYMENT_PROVIDER` is still `disabled` and the sandbox fields already satisfy the API schema, setup sets `PAYMENT_PROVIDER=asaas` and leaves the environment on `sandbox`. It does not invent the Asaas key.
 8. Runs `docker compose up -d` in `montaki-api`, waits until `montaki-api-db` is healthy, then `npm run migration:run` and `npm run db:seed`.
 
 Postgres stays on port 5432. The API listens on `PORT` from `.env`, default 3000.
@@ -44,13 +49,24 @@ Postgres stays on port 5432. The API listens on `PORT` from `.env`, default 3000
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Setup finished and `FIREBASE_CREDENTIALS` is a service-account JSON. Start the API with `npm run start:dev` and check `curl -fsS http://localhost:3000/health`. |
+| 0 | Setup finished. Run `mtk fake up` in another terminal, then start the API with `npm run start:dev` and check `curl -fsS http://localhost:3000/health`. |
 | 2 | Docker is missing. Install it from the link in the report and run `mtk setup` again. |
 | 3 | GitHub login is still required. |
 | 4 | Clones, dependencies, Postgres, migrations, and seed finished. The API process will not boot until a person pastes `FIREBASE_CREDENTIALS`. |
 | 1 | A command failed. The report names it. |
 
 `mtk doctor` only prints what is missing. It installs nothing.
+
+## Local fakes
+
+`mtk fake` lists the local APIs. `mtk fake up` starts all of them and waits. `mtk fake up twilio` starts one. A new fake is one entry in `internal/fake`.
+
+| Name | Address | What it answers |
+| --- | --- | --- |
+| twilio | `http://127.0.0.1:4010` | Twilio Verify create and check. The code is `000000`. |
+| firebase | `127.0.0.1:9099` | The Firebase Auth admin routes the API calls for project `demo-montaki`. |
+
+Asaas is not faked. Local payments go to `https://api-sandbox.asaas.com`. A person pastes `PAYMENT_PROVIDER_API_KEY` when the example placeholder is still there. Client sign-in in the web and mobile apps, and Storage uploads, still use the Firebase project configured in those apps.
 
 ## Develop
 

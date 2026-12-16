@@ -30,10 +30,10 @@ func TestSetupStopsOnFirebaseAfterPostgres(t *testing.T) {
 		Runner:    fake,
 		Verify:    verifyPresent,
 	})
-	if result.Code != ExitFirebase {
+	if result.Code != ExitOK {
 		t.Fatalf("code %d report %s\nlog:\n%s", result.Code, result.Report, out.String())
 	}
-	if !strings.Contains(result.Report, "FIREBASE_CREDENTIALS") {
+	if !strings.Contains(result.Report, "mtk fake up") || !strings.Contains(result.Report, "000000") {
 		t.Fatal(result.Report)
 	}
 	joined := strings.Join(fake.cmds, "\n")
@@ -52,15 +52,70 @@ func TestSetupStopsOnFirebaseAfterPostgres(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(envText), "replace-with-") || strings.Contains(string(envText), "BEGIN PRIVATE KEY") {
-		t.Fatalf("env was not prepared correctly:\n%s", envText)
+	envBody := string(envText)
+	if strings.Contains(envBody, "replace-with-a-base64") || strings.Contains(envBody, "BEGIN PRIVATE KEY") {
+		t.Fatalf("env was not prepared correctly:\n%s", envBody)
 	}
-	if !strings.Contains(string(envText), "your_auth_token_here") {
+	if !strings.Contains(envBody, "your_auth_token_here") {
 		t.Fatal("twilio placeholder was rewritten")
+	}
+	if envfileLookupMust(t, envBody, "TWILIO_API_BASE_URL") != "http://127.0.0.1:4010" {
+		t.Fatal(envBody)
+	}
+	if envfileLookupMust(t, envBody, "FIREBASE_AUTH_EMULATOR_HOST") != "127.0.0.1:9099" {
+		t.Fatal(envBody)
+	}
+	if envfileLookupMust(t, envBody, "PAYMENT_PROVIDER") != "asaas" {
+		t.Fatal(envBody)
+	}
+	if envfileLookupMust(t, envBody, "PAYMENT_PROVIDER_API_KEY") != "replace-with-sandbox-api-key" {
+		t.Fatal("sandbox key was invented")
 	}
 	value, ok := envfileLookup(string(envText), "DOCUMENT_ENCRYPTION_KEY")
 	if !ok || len(value) < 40 {
 		t.Fatalf("document key: %q", value)
+	}
+}
+
+func TestSetupWindowsFindsGitAfterWinget(t *testing.T) {
+	home := t.TempDir()
+	gitDir := filepath.Join(home, "Git", "cmd")
+	if err := os.MkdirAll(gitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "git.exe"), []byte(""), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeRunner{look: map[string]bool{"docker": true}}
+	result := Run(context.Background(), Options{
+		Workspace: t.TempDir(),
+		Home:      home,
+		GOOS:      "windows",
+		GOARCH:    "amd64",
+		Stdout:    ioDiscard{},
+		Sleep:     func(time.Duration) {},
+		Runner:    fake,
+		Verify:    verifyPresent,
+		GitDirs:   []string{gitDir},
+	})
+	if result.Code != ExitOK {
+		t.Fatalf("code %d report %s\n%s", result.Code, result.Report, strings.Join(fake.cmds, "\n"))
+	}
+	joined := strings.Join(fake.cmds, "\n")
+	if !strings.Contains(joined, "winget install --id Git.Git") {
+		t.Fatal(joined)
+	}
+	if !strings.Contains(joined, "npm.cmd ci") || !strings.Contains(joined, "npx.cmd --yes") {
+		t.Fatal(joined)
+	}
+	found := false
+	for _, env := range fake.envs {
+		if strings.Contains(env, gitDir) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("git dir was not put on PATH:\n%s", strings.Join(fake.envs, "\n---\n"))
 	}
 }
 
@@ -144,6 +199,7 @@ type fakeRunner struct {
 	ghCalls     int
 	failAuth    bool
 	gitAfterApt bool
+	envs        []string
 }
 
 func (f *fakeRunner) LookPath(file string) (string, error) {
@@ -156,6 +212,9 @@ func (f *fakeRunner) LookPath(file string) (string, error) {
 func (f *fakeRunner) Run(ctx context.Context, dir string, extra []string, name string, args ...string) error {
 	line := name + " " + strings.Join(args, " ")
 	f.cmds = append(f.cmds, line)
+	if len(extra) > 0 {
+		f.envs = append(f.envs, strings.Join(extra, "\n"))
+	}
 	if strings.Contains(line, "auth status") && f.failAuth {
 		return fmt.Errorf("not logged in")
 	}
@@ -200,13 +259,19 @@ func (f *fakeRunner) Download(ctx context.Context, url, dest string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
+	if strings.Contains(url, "node-v") && strings.HasSuffix(dest, ".zip") {
+		return writeNodeZip(dest)
+	}
 	if strings.Contains(url, "node-v") {
 		return writeNodeTar(dest)
+	}
+	if strings.Contains(dest, "windows") && strings.HasSuffix(dest, ".zip") {
+		return writeGhZip(dest, "gh.exe")
 	}
 	if strings.HasSuffix(dest, ".tar.gz") {
 		return writeGhTar(dest)
 	}
-	return writeGhZip(dest)
+	return writeGhZip(dest, "gh")
 }
 
 func verifyPresent(path, _ string) error {
@@ -228,11 +293,26 @@ func (f *fakeRunner) materialize(dest string) {
 			"FIREBASE_CREDENTIALS={\"type\":\"service_account\",\"project_id\":\"beta-montaki\",...}\n" +
 			"DOCUMENT_ENCRYPTION_KEY=replace-with-a-base64-encoded-32-byte-key\n" +
 			"DOCUMENT_BLIND_INDEX_KEY=replace-with-a-different-base64-encoded-32-byte-key\n" +
+			"PAYMENT_PROVIDER=disabled\n" +
+			"PAYMENT_PROVIDER_ENVIRONMENT=sandbox\n" +
+			"PAYMENT_PROVIDER_API_KEY=replace-with-sandbox-api-key\n" +
+			"PAYMENT_PROVIDER_WEBHOOK_TOKEN=replace-with-independent-webhook-token\n" +
+			"PAYMENT_PROVIDER_USER_AGENT=Montaki/1.0 payments@example.com\n" +
+			"PAYMENT_RETURN_BASE_URL=https://montaki.com.br\n" +
 			body
 	}
 	if err := os.WriteFile(filepath.Join(dest, ".env.example"), []byte(body), 0o644); err != nil {
 		panic(err)
 	}
+}
+
+func envfileLookupMust(t *testing.T, text, key string) string {
+	t.Helper()
+	value, ok := envfileLookup(text, key)
+	if !ok {
+		t.Fatalf("missing %s", key)
+	}
+	return value
 }
 
 func envfileLookup(text, key string) (string, bool) {
@@ -292,14 +372,34 @@ func writeGhTar(path string) error {
 	return gz.Close()
 }
 
-func writeGhZip(path string) error {
+func writeNodeZip(path string) error {
 	f, err := os.Create(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	zw := zip.NewWriter(f)
-	w, err := zw.Create("gh-root/bin/gh")
+	body := []byte("@echo off\r\n")
+	for _, name := range []string{"node-root/node.exe", "node-root/npm.cmd", "node-root/npx.cmd"} {
+		w, err := zw.Create(name)
+		if err != nil {
+			return err
+		}
+		if _, err := w.Write(body); err != nil {
+			return err
+		}
+	}
+	return zw.Close()
+}
+
+func writeGhZip(path, name string) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	zw := zip.NewWriter(f)
+	w, err := zw.Create("gh-root/bin/" + name)
 	if err != nil {
 		return err
 	}

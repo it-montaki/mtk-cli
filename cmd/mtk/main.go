@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/it-montaki/mtk-cli/internal/doctor"
+	"github.com/it-montaki/mtk-cli/internal/fake"
 	"github.com/it-montaki/mtk-cli/internal/setup"
 )
 
@@ -32,6 +33,20 @@ func main() {
 		result := setup.Run(context.Background(), setup.Options{Workspace: *workspace})
 		fmt.Fprintln(os.Stdout, result.Report)
 		os.Exit(result.Code)
+	case "fake":
+		args := os.Args[2:]
+		if len(args) == 0 || args[0] == "list" {
+			fake.List(os.Stdout)
+			return
+		}
+		if args[0] != "up" {
+			usage()
+			os.Exit(2)
+		}
+		if err := fake.Up(context.Background(), args[1:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	default:
 		usage()
 		os.Exit(2)
@@ -40,4 +55,6 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: mtk doctor|setup [--workspace DIR]")
+	fmt.Fprintln(os.Stderr, "       mtk fake [list]")
+	fmt.Fprintln(os.Stderr, "       mtk fake up [name...]")
 }

@@ -23,7 +23,7 @@ func TestPrepareGeneratesDocumentKeysAndKeepsFirebasePlaceholder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !result.Wrote || !result.FirebaseBlocksBoot {
+	if !result.Wrote || result.FirebaseBlocksBoot {
 		t.Fatalf("result: %+v", result)
 	}
 	envText, err := os.ReadFile(filepath.Join(dir, ".env"))
@@ -36,6 +36,12 @@ func TestPrepareGeneratesDocumentKeysAndKeepsFirebasePlaceholder(t *testing.T) {
 	}
 	if !strings.Contains(text, "beta-montaki") || !strings.Contains(text, "your_auth_token_here") {
 		t.Fatalf("third-party placeholders were rewritten:\n%s", text)
+	}
+	if lookupValue(t, text, "TWILIO_API_BASE_URL") != "http://127.0.0.1:4010" {
+		t.Fatalf("twilio base:\n%s", text)
+	}
+	if lookupValue(t, text, "FIREBASE_AUTH_EMULATOR_HOST") != "127.0.0.1:9099" {
+		t.Fatalf("firebase host:\n%s", text)
 	}
 	assertKey(t, text, "DOCUMENT_ENCRYPTION_KEY")
 	assertKey(t, text, "DOCUMENT_BLIND_INDEX_KEY")
@@ -78,6 +84,57 @@ func TestPrepareAcceptsServiceAccount(t *testing.T) {
 	if result.FirebaseBlocksBoot {
 		t.Fatal("a service account should not block boot")
 	}
+	text, err := os.ReadFile(filepath.Join(dir, ".env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(text), "FIREBASE_AUTH_EMULATOR_HOST") {
+		t.Fatalf("a real service account was pointed at the fake:\n%s", text)
+	}
+}
+
+func TestPreparePointsDisabledPaymentsAtTheSandbox(t *testing.T) {
+	dir := t.TempDir()
+	example := "" +
+		"FIREBASE_CREDENTIALS={\"type\":\"service_account\",\"private_key\":\"-----BEGIN PRIVATE KEY-----\\nabc\\n-----END PRIVATE KEY-----\\n\"}\n" +
+		"DOCUMENT_ENCRYPTION_KEY=already-a-real-key-that-is-not-the-placeholder\n" +
+		"DOCUMENT_BLIND_INDEX_KEY=already-another-real-key-that-is-not-placeholder\n" +
+		"TWILIO_AUTH_TOKEN=real-token\n" +
+		"PAYMENT_PROVIDER=disabled\n" +
+		"PAYMENT_PROVIDER_ENVIRONMENT=sandbox\n" +
+		"PAYMENT_PROVIDER_API_KEY=replace-with-sandbox-api-key\n" +
+		"PAYMENT_PROVIDER_WEBHOOK_TOKEN=replace-with-independent-webhook-token\n" +
+		"PAYMENT_PROVIDER_USER_AGENT=Montaki/1.0 payments@example.com\n" +
+		"PAYMENT_RETURN_BASE_URL=https://montaki.com.br\n"
+	if err := os.WriteFile(filepath.Join(dir, ".env.example"), []byte(example), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Prepare(dir); err != nil {
+		t.Fatal(err)
+	}
+	text, err := os.ReadFile(filepath.Join(dir, ".env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(text)
+	if lookupValue(t, body, "PAYMENT_PROVIDER") != "asaas" || lookupValue(t, body, "PAYMENT_PROVIDER_ENVIRONMENT") != "sandbox" {
+		t.Fatal(body)
+	}
+	if lookupValue(t, body, "PAYMENT_PROVIDER_API_KEY") != "replace-with-sandbox-api-key" {
+		t.Fatal("sandbox key was invented")
+	}
+	if strings.Contains(body, "TWILIO_API_BASE_URL") {
+		t.Fatal("a real Twilio token was pointed at the fake")
+	}
+}
+
+func lookupValue(t *testing.T, text, key string) string {
+	t.Helper()
+	value, ok := lookup(text, key)
+	if !ok {
+		t.Fatalf("missing %s in\n%s", key, text)
+	}
+	return value
 }
 
 func assertKey(t *testing.T, text, key string) {

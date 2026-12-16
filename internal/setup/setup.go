@@ -15,6 +15,7 @@ import (
 
 	"github.com/it-montaki/mtk-cli/internal/catalog"
 	"github.com/it-montaki/mtk-cli/internal/envfile"
+	"github.com/it-montaki/mtk-cli/internal/fake"
 	"github.com/it-montaki/mtk-cli/internal/run"
 	"github.com/it-montaki/mtk-cli/internal/toolchain"
 )
@@ -37,6 +38,8 @@ type Options struct {
 	Runner    run.Runner
 	// Verify checks a downloaded archive. Tests replace it; the default is SHA-256.
 	Verify func(path, sum string) error
+	// GitDirs are extra directories searched for git.exe after a Windows install.
+	GitDirs []string
 }
 
 type Result struct {
@@ -76,20 +79,26 @@ func Run(ctx context.Context, opts Options) Result {
 	if firebase {
 		return Result{Code: ExitFirebase, Report: firebaseReport}
 	}
-	return Result{Code: ExitOK, Report: readyReport}
+	return Result{Code: ExitOK, Report: readyReport()}
 }
 
 const firebaseReport = `Setup finished through Postgres, migrations, and seed.
 A person still has to paste one value before the API process can boot:
-- montaki-api/.env FIREBASE_CREDENTIALS must be a Firebase service-account JSON.
-The example value is not valid JSON, and the API parses it while starting.
-Twilio and payment placeholders were left as published in .env.example.
-Do not invent those values.`
+- montaki-api/.env FIREBASE_CREDENTIALS must be a Firebase service-account JSON, or the example placeholder so setup can point FIREBASE_AUTH_EMULATOR_HOST at the local fake.
+Do not invent a service account.`
 
-const readyReport = `Setup finished.
+func readyReport() string {
+	return fmt.Sprintf(`Setup finished.
+Start local fakes in another terminal and leave that command running:
+  mtk fake up
 Start the API from montaki-api with: npm run start:dev
 Pass: curl -fsS http://localhost:3000/health
-Postgres is localhost:5432. The API listens on PORT in .env, default 3000.`
+When TWILIO_API_BASE_URL is %s, the local code is %s.
+When FIREBASE_AUTH_EMULATOR_HOST is %s, Firebase Auth admin uses project %s.
+Payments use the Asaas sandbox when PAYMENT_PROVIDER is asaas. Paste PAYMENT_PROVIDER_API_KEY when it is still the example placeholder.
+Postgres is localhost:5432. The API listens on PORT in .env, default 3000.`,
+		fake.TwilioBaseURL, fake.LocalOTP, fake.FirebaseHost, fake.FirebaseProject)
+}
 
 const dockerReport = `Docker is not available, so Postgres was not started.
 Install Docker, then run mtk setup again:
@@ -101,12 +110,13 @@ type dockerMissing struct{}
 func (dockerMissing) Error() string { return dockerReport }
 
 type state struct {
-	ctx     context.Context
-	opts    Options
-	out     io.Writer
-	env     []string
-	nodeBin string
-	gh      string
+	ctx       context.Context
+	opts      Options
+	out       io.Writer
+	env       []string
+	nodeBin   string
+	gh        string
+	extraPath string
 }
 
 func withDefaults(opts Options) Options {
@@ -162,6 +172,9 @@ func (s *state) tools() error {
 	}
 	s.gh = gh
 	path := bin + string(os.PathListSeparator) + filepath.Dir(gh) + string(os.PathListSeparator) + os.Getenv("PATH")
+	if s.extraPath != "" {
+		path = s.extraPath + string(os.PathListSeparator) + path
+	}
 	s.env = []string{"PATH=" + path, "GIT_TERMINAL_PROMPT=0", "DEBIAN_FRONTEND=noninteractive"}
 	return nil
 }
@@ -181,11 +194,33 @@ func (s *state) ensureGit() error {
 		if err := s.opts.Runner.Run(s.ctx, "", nil, "winget", "install", "--id", "Git.Git", "-e", "--source", "winget", "--accept-package-agreements", "--accept-source-agreements"); err != nil {
 			return fmt.Errorf("git is not installed. Install it from https://git-scm.com/downloads and run mtk setup again: %w", err)
 		}
+		dir, err := s.windowsGitDir()
+		if err != nil {
+			return err
+		}
+		s.extraPath = dir
 		fmt.Fprintln(s.out, "git: installed")
 		return nil
 	default:
 		return fmt.Errorf("git is not installed and %s has no installer in mtk", s.opts.GOOS)
 	}
+}
+
+func (s *state) windowsGitDir() (string, error) {
+	candidates := append([]string{}, s.opts.GitDirs...)
+	candidates = append(candidates,
+		`C:\Program Files\Git\cmd`,
+		`C:\Program Files (x86)\Git\cmd`,
+	)
+	if local := os.Getenv("LOCALAPPDATA"); local != "" {
+		candidates = append(candidates, filepath.Join(local, "Programs", "Git", "cmd"))
+	}
+	for _, dir := range candidates {
+		if _, err := os.Stat(filepath.Join(dir, "git.exe")); err == nil {
+			return dir, nil
+		}
+	}
+	return "", fmt.Errorf("git was installed but git.exe is not on PATH. Open a new terminal and run mtk setup again. https://git-scm.com/downloads")
 }
 
 func (s *state) installGitLinux() error {
@@ -399,6 +434,9 @@ func (s *state) environments() (bool, error) {
 			fmt.Fprintf(s.out, "env: wrote %s/.env\n", repo.Name)
 		} else {
 			fmt.Fprintf(s.out, "env: kept %s/.env\n", repo.Name)
+		}
+		for _, note := range result.Notes {
+			fmt.Fprintf(s.out, "env: %s\n", note)
 		}
 		if repo.Name == "montaki-api" && result.FirebaseBlocksBoot {
 			blocks = true
