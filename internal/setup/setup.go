@@ -71,10 +71,12 @@ func Run(ctx context.Context, opts Options) Result {
 		return s.fail(err)
 	}
 	if err := s.postgres(); err != nil {
-		if _, ok := err.(dockerMissing); ok {
+		switch err.(type) {
+		case dockerMissing, windowsContainers:
 			return Result{Code: ExitDocker, Report: err.Error()}
+		default:
+			return s.fail(err)
 		}
-		return s.fail(err)
 	}
 	if firebase {
 		return Result{Code: ExitFirebase, Report: firebaseReport}
@@ -111,6 +113,14 @@ Install Docker, then run mtk setup again:
 type dockerMissing struct{}
 
 func (dockerMissing) Error() string { return dockerReport }
+
+const windowsContainersReport = `Docker is running Windows containers, so Postgres was not started.
+Switch Docker Desktop to Linux containers, then run mtk setup again.
+https://docs.docker.com/desktop/setup/install/windows-install/`
+
+type windowsContainers struct{}
+
+func (windowsContainers) Error() string { return windowsContainersReport }
 
 type state struct {
 	ctx       context.Context
@@ -454,6 +464,10 @@ func (s *state) postgres() error {
 	}
 	if err := s.opts.Runner.Run(s.ctx, "", s.env, "docker", "compose", "version"); err != nil {
 		return dockerMissing{}
+	}
+	out, err := s.opts.Runner.Output(s.ctx, "", s.env, "docker", "info", "--format", "{{.OSType}}")
+	if err == nil && strings.TrimSpace(out) == "windows" {
+		return windowsContainers{}
 	}
 	api := filepath.Join(s.opts.Workspace, "montaki-api")
 	fmt.Fprintln(s.out, "postgres: docker compose up -d")

@@ -142,6 +142,29 @@ func TestSetupReportsDockerWithoutMigrating(t *testing.T) {
 	}
 }
 
+func TestSetupStopsWhenDockerIsWindowsContainers(t *testing.T) {
+	fake := &fakeRunner{look: map[string]bool{"git": true, "docker": true}, osType: "windows"}
+	result := Run(context.Background(), Options{
+		Workspace: t.TempDir(),
+		Home:      t.TempDir(),
+		GOOS:      "windows",
+		GOARCH:    "amd64",
+		Stdout:    ioDiscard{},
+		Sleep:     func(time.Duration) {},
+		Runner:    fake,
+		Verify:    verifyPresent,
+	})
+	if result.Code != ExitDocker {
+		t.Fatalf("code %d %s", result.Code, result.Report)
+	}
+	if !strings.Contains(result.Report, "Windows containers") {
+		t.Fatal(result.Report)
+	}
+	if strings.Contains(strings.Join(fake.cmds, "\n"), "compose up") {
+		t.Fatal("started Postgres on a Windows container engine")
+	}
+}
+
 func TestSetupStopsWhenLoginFails(t *testing.T) {
 	fake := &fakeRunner{
 		look:     map[string]bool{"git": true, "docker": true},
@@ -200,6 +223,7 @@ type fakeRunner struct {
 	failAuth    bool
 	gitAfterApt bool
 	envs        []string
+	osType      string
 }
 
 func (f *fakeRunner) LookPath(file string) (string, error) {
@@ -248,6 +272,13 @@ func (f *fakeRunner) Output(ctx context.Context, dir string, extra []string, nam
 	}
 	if len(args) > 0 && args[0] == "inspect" {
 		return "healthy\n", nil
+	}
+	if name == "docker" && len(args) > 0 && args[0] == "info" {
+		kind := f.osType
+		if kind == "" {
+			kind = "linux"
+		}
+		return kind + "\n", nil
 	}
 	if name == "ssh" {
 		return "Permission denied", fmt.Errorf("ssh failed")

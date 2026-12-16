@@ -20,6 +20,7 @@ func TestReadmeKeepsThePrompt(t *testing.T) {
 		"irm https://github.com/it-montaki/mtk-cli/releases/latest/download/install.ps1 | iex",
 		"Não clone repositórios, não instale Node e não edite .env por conta própria.",
 		"Se o comando disser que falta o Docker",
+		"Windows containers",
 		"mtk fake up",
 		"curl -fsS http://localhost:3000/health",
 	} {

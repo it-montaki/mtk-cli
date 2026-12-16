@@ -52,20 +52,63 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
           if (-not $env:GH_TOKEN) { throw 'SETUP_CLONE_TOKEN is missing' }
+
+          # The hosted Windows Docker engine only runs Windows containers, so
+          # postgres:16-alpine has no manifest. Docker Desktop on a developer
+          # machine runs Linux containers. Start that engine in WSL and point
+          # the Windows docker client at it before the published prompt.
+          $distro = 'Ubuntu'
+          wsl.exe -d $distro -u root -- true
+          if ($LASTEXITCODE -ne 0) {
+            wsl.exe --install -d $distro --no-launch
+            if ($LASTEXITCODE -ne 0) { throw "wsl --install exited $LASTEXITCODE" }
+            $up = $false
+            for ($i = 0; $i -lt 40; $i++) {
+              wsl.exe -d $distro -u root -- true
+              if ($LASTEXITCODE -eq 0) { $up = $true; break }
+              Start-Sleep -Seconds 3
+            }
+            if (-not $up) { throw 'WSL Ubuntu did not start' }
+          }
+          wsl.exe -d $distro -u root -- bash -lc 'export DEBIAN_FRONTEND=noninteractive; apt-get update -qq && apt-get install -y docker.io'
+          if ($LASTEXITCODE -ne 0) { throw "apt docker.io exited $LASTEXITCODE" }
+          $dockerdLog = Join-Path $env:RUNNER_TEMP 'dockerd.log'
+          $dockerdErr = Join-Path $env:RUNNER_TEMP 'dockerd.err'
+          Start-Process -FilePath wsl.exe -ArgumentList @('-d', $distro, '-u', 'root', '--', 'dockerd', '-H', 'tcp://0.0.0.0:2375', '-H', 'unix:///var/run/docker.sock') -WindowStyle Hidden -RedirectStandardOutput $dockerdLog -RedirectStandardError $dockerdErr
+          $env:DOCKER_HOST = 'tcp://127.0.0.1:2375'
+          $linux = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            $os = & docker.exe info --format '{{.OSType}}' 2>$null
+            if ($LASTEXITCODE -eq 0 -and "$os".Trim() -eq 'linux') { $linux = $true; break }
+            Start-Sleep -Seconds 3
+          }
+          if (-not $linux) {
+            Write-Output 'Linux dockerd did not accept connections'
+            Get-Content $dockerdErr -Tail 80 -ErrorAction SilentlyContinue
+            exit 1
+          }
+
           $work = Join-Path $env:RUNNER_TEMP 'montaki'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           Set-Location $work
           irm https://github.com/it-montaki/mtk-cli/releases/latest/download/install.ps1 | iex
           $env:Path = "$env:USERPROFILE\.mtk\node;$env:USERPROFILE\.mtk\bin;" + $env:Path
           mtk setup
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Start-Process -FilePath mtk.exe -ArgumentList 'fake','up' -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'fakes.log') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'fakes.err') -WindowStyle Hidden
           Set-Location montaki-api
-          Start-Process -FilePath npm.cmd -ArgumentList 'run','start:dev' -WorkingDirectory (Get-Location) -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'api.log') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'api.err') -WindowStyle Hidden
+          $apiLog = Join-Path $env:RUNNER_TEMP 'api.log'
+          $apiErr = Join-Path $env:RUNNER_TEMP 'api.err'
+          $startApi = Join-Path $env:RUNNER_TEMP 'start-api.cmd'
+          Set-Content -Path $startApi -Encoding ascii -Value "@echo off`r`ncd /d `"$((Get-Location).Path)`"`r`nnpm run start:dev > `"$apiLog`" 2> `"$apiErr`"`r`n"
+          Start-Process -FilePath cmd.exe -ArgumentList '/d','/c',$startApi -WindowStyle Hidden
           for ($i = 0; $i -lt 90; $i++) {
             & curl.exe -fsS http://localhost:3000/health
             if ($LASTEXITCODE -eq 0) { exit 0 }
             Start-Sleep -Seconds 10
           }
           Write-Output 'health did not respond'
-          Get-Content (Join-Path $env:RUNNER_TEMP 'api.err') -Tail 120 -ErrorAction SilentlyContinue
+          Get-Content $apiErr -Tail 120 -ErrorAction SilentlyContinue
+          Get-Content $apiLog -Tail 80 -ErrorAction SilentlyContinue
+          Get-Content (Join-Path $env:RUNNER_TEMP 'fakes.err') -Tail 40 -ErrorAction SilentlyContinue
           exit 1
