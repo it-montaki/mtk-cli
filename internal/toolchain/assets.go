@@ -121,7 +121,7 @@ func ghArch(goarch string) string {
 	}
 }
 
-// NodeAccepts reports whether `node -v` output is at least 22.12.
+// NodeAccepts reports whether `node -v` output is at least 22.24.
 func NodeAccepts(raw string) bool {
 	raw = strings.TrimSpace(raw)
 	raw = strings.TrimPrefix(raw, "v")
@@ -132,7 +132,7 @@ func NodeAccepts(raw string) bool {
 	if major > 22 {
 		return true
 	}
-	return major == 22 && minor >= 12
+	return major == 22 && minor >= 24
 }
 
 func VerifySHA256(path, want string) error {

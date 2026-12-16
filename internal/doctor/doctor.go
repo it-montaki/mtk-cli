@@ -19,7 +19,7 @@ func Run(ctx context.Context, workspace string, stdout io.Writer) int {
 	missing := 0
 	missing += check(stdout, "git", "git", "--version")
 	if out, err := exec.CommandContext(ctx, "node", "-v").CombinedOutput(); err != nil || !toolchain.NodeAccepts(string(out)) {
-		fmt.Fprintf(stdout, "node: missing or older than 22.12 (%s)\n", strings.TrimSpace(string(out)))
+		fmt.Fprintf(stdout, "node: missing or older than 22.24 (%s)\n", strings.TrimSpace(string(out)))
 		missing++
 	} else {
 		fmt.Fprintf(stdout, "node: %s\n", strings.TrimSpace(string(out)))

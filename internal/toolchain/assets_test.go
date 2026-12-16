@@ -34,10 +34,10 @@ func TestNodeAndGhAssets(t *testing.T) {
 }
 
 func TestNodeAccepts(t *testing.T) {
-	if !NodeAccepts("v22.24.0") || !NodeAccepts("v22.12.0") || !NodeAccepts("v24.0.0") {
+	if !NodeAccepts("v22.24.0") || !NodeAccepts("v22.25.0") || !NodeAccepts("v24.0.0") {
 		t.Fatal("accepted versions rejected")
 	}
-	if NodeAccepts("v22.11.9") || NodeAccepts("v20.19.0") || NodeAccepts("nope") {
+	if NodeAccepts("v22.12.0") || NodeAccepts("v22.23.9") || NodeAccepts("v22.11.9") || NodeAccepts("v20.19.0") || NodeAccepts("nope") {
 		t.Fatal("old or invalid version accepted")
 	}
 }
