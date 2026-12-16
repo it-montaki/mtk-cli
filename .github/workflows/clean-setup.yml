@@ -105,7 +105,10 @@ jobs:
           # has ten spaces. Drop them before bash sees the script.
           $bash = (($bash -replace "`r","") -split "`n" | ForEach-Object { $_.TrimStart() }) -join "`n"
           [System.IO.File]::WriteAllText($startSh, $bash.Trim() + "`n")
-          $wslSh = ((wsl.exe -d $distro -u root -- wslpath -a "$startSh") -replace "`0","").Trim()
+          # wsl.exe eats backslashes, so map D:\a\_temp\file to /mnt/d/a/_temp/file here.
+          $drive = $startSh.Substring(0, 1).ToLower()
+          $rest = $startSh.Substring(2).TrimStart('\').Replace('\', '/')
+          $wslSh = "/mnt/$drive/$rest"
           wsl.exe -d $distro -u root -- bash $wslSh
           if ($LASTEXITCODE -ne 0) { throw "dockerd restart exited $LASTEXITCODE" }
           $env:DOCKER_HOST = 'tcp://127.0.0.1:2375'
