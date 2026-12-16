@@ -111,6 +111,9 @@ jobs:
           $wslSh = "/mnt/$drive/$rest"
           wsl.exe -d $distro -u root -- bash $wslSh
           if ($LASTEXITCODE -ne 0) { throw "dockerd restart exited $LASTEXITCODE" }
+          # WSL stops the distro after it goes idle. Yarn takes longer than that,
+          # and port 2375 then refuses the Windows docker client. Hold the distro open.
+          Start-Process -FilePath wsl.exe -ArgumentList @('-d', $distro, '-u', 'root', '--', 'sleep', 'infinity') -WindowStyle Hidden
           $env:DOCKER_HOST = 'tcp://127.0.0.1:2375'
           $linux = $false
           for ($i = 0; $i -lt 40; $i++) {
