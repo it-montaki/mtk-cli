@@ -304,7 +304,7 @@ func (s *state) ensureNode() (string, error) {
 		return "", fmt.Errorf("node was installed but did not run: %w", err)
 	}
 	if !toolchain.NodeAccepts(version) {
-		return "", fmt.Errorf("installed node %s is older than 22.12", strings.TrimSpace(version))
+		return "", fmt.Errorf("installed node %s is older than 22.24", strings.TrimSpace(version))
 	}
 	fmt.Fprintf(s.out, "node: installed %s\n", strings.TrimSpace(version))
 	return nodeBin(s.opts.Home, s.opts.GOOS), nil

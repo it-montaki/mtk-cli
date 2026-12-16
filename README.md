@@ -35,7 +35,7 @@ The install script cannot change the PATH of the shell that launched it, so the 
 From an empty directory, `mtk setup` does the following and stops at the first failure:
 
 1. Installs Git when it is missing (Linux packages, the macOS command-line-tools dialog, or `winget` on Windows).
-2. Installs Node 22.24.0 under `~/.mtk/node` when `node -v` is missing or older than 22.12. The checksum is the published Node SHA-256.
+2. Installs Node 22.24.0 under `~/.mtk/node` when `node -v` is missing or older than 22.24. The checksum is the published Node SHA-256.
 3. Installs GitHub CLI 2.107.0 under `~/.mtk/bin`.
 4. Uses an existing `gh` login or an existing SSH key. Otherwise it runs `gh auth login` and exits until that login is finished.
 5. Clones `it-montaki/montaki-api`, `montaki-app`, `montaki-web`, and `montaki-backoffice` on `develop`, and `montaki-skills` and `montaki-docs` on `master`. A checkout that is already there keeps its current branch.
