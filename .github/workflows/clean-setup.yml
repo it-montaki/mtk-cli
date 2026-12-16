@@ -6,15 +6,11 @@ on:
   workflow_dispatch:
 
 jobs:
-  setup:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+  linux:
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Run the prompt
+      - name: Run the Linux prompt
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.SETUP_CLONE_TOKEN }}
@@ -27,13 +23,8 @@ jobs:
           work="$RUNNER_TEMP/montaki"
           mkdir -p "$work"
           cd "$work"
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            powershell.exe -NoProfile -Command "irm https://github.com/it-montaki/mtk-cli/releases/latest/download/install.ps1 | iex"
-            export PATH="$USERPROFILE/.mtk/node:$USERPROFILE/.mtk/bin:$PATH"
-          else
-            curl -fsSL https://github.com/it-montaki/mtk-cli/releases/latest/download/install.sh | sh
-            export PATH="$HOME/.mtk/node/bin:$HOME/.mtk/bin:$PATH"
-          fi
+          curl -fsSL https://github.com/it-montaki/mtk-cli/releases/latest/download/install.sh | sh
+          export PATH="$HOME/.mtk/node/bin:$HOME/.mtk/bin:$PATH"
           mtk setup
           mtk fake up >"$RUNNER_TEMP/fakes.log" 2>&1 &
           cd montaki-api
@@ -47,4 +38,34 @@ jobs:
           done
           echo "health did not respond"
           tail -n 120 "$RUNNER_TEMP/api.log" || true
+          exit 1
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Run the Windows prompt
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.SETUP_CLONE_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          if (-not $env:GH_TOKEN) { throw 'SETUP_CLONE_TOKEN is missing' }
+          $work = Join-Path $env:RUNNER_TEMP 'montaki'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          Set-Location $work
+          irm https://github.com/it-montaki/mtk-cli/releases/latest/download/install.ps1 | iex
+          $env:Path = "$env:USERPROFILE\.mtk\node;$env:USERPROFILE\.mtk\bin;" + $env:Path
+          mtk setup
+          Start-Process -FilePath mtk.exe -ArgumentList 'fake','up' -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'fakes.log') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'fakes.err') -WindowStyle Hidden
+          Set-Location montaki-api
+          Start-Process -FilePath npm.cmd -ArgumentList 'run','start:dev' -WorkingDirectory (Get-Location) -RedirectStandardOutput (Join-Path $env:RUNNER_TEMP 'api.log') -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'api.err') -WindowStyle Hidden
+          for ($i = 0; $i -lt 90; $i++) {
+            & curl.exe -fsS http://localhost:3000/health
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Start-Sleep -Seconds 10
+          }
+          Write-Output 'health did not respond'
+          Get-Content (Join-Path $env:RUNNER_TEMP 'api.err') -Tail 120 -ErrorAction SilentlyContinue
           exit 1
