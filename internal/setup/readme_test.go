@@ -14,7 +14,8 @@ func TestReadmeKeepsThePrompt(t *testing.T) {
 	text := string(body)
 	for _, needle := range []string{
 		"curl -fsSL https://github.com/it-montaki/mtk-cli/releases/latest/download/install.sh | sh",
-		`export PATH="$HOME/.mtk/bin:$PATH"`,
+		`export PATH="$HOME/.mtk/node/bin:$HOME/.mtk/bin:$PATH"`,
+		`$env:Path = "$env:USERPROFILE\.mtk\node;$env:USERPROFILE\.mtk\bin;" + $env:Path`,
 		"mtk setup",
 		"irm https://github.com/it-montaki/mtk-cli/releases/latest/download/install.ps1 | iex",
 		"Não clone repositórios, não instale Node e não edite .env por conta própria.",

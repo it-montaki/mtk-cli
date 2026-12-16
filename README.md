@@ -11,19 +11,18 @@ Instale o Montaki e pare se algum comando falhar. Não escolha outro instalador,
 
 macOS ou Linux:
 curl -fsSL https://github.com/it-montaki/mtk-cli/releases/latest/download/install.sh | sh
-export PATH="$HOME/.mtk/bin:$PATH"
+export PATH="$HOME/.mtk/node/bin:$HOME/.mtk/bin:$PATH"
 mtk setup
 
 Windows (PowerShell):
 irm https://github.com/it-montaki/mtk-cli/releases/latest/download/install.ps1 | iex
+$env:Path = "$env:USERPROFILE\.mtk\node;$env:USERPROFILE\.mtk\bin;" + $env:Path
 mtk setup
 
 Se o comando pedir login, abra o link, digite o código e rode mtk setup de novo.
 Se o comando disser que falta o Docker, instale pelo link que ele mostrar e rode mtk setup de novo.
-Se mtk setup terminar sem erro, siga o relatório até o health responder.
-Abra outro terminal e deixe este comando rodando:
-mtk fake up
-No terminal do repositório montaki-api, inicie a API como o relatório mandar.
+Se mtk setup terminar sem erro, abra outro terminal com o mesmo PATH e deixe rodando: mtk fake up
+No diretório montaki-api, deixe rodando: npm run start:dev
 Confira com: curl -fsS http://localhost:3000/health
 Não clone repositórios, não instale Node e não edite .env por conta própria.
 ```

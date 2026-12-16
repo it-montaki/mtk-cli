@@ -89,6 +89,9 @@ Do not invent a service account.`
 
 func readyReport() string {
 	return fmt.Sprintf(`Setup finished.
+Put the installed Node on PATH before the next commands.
+macOS and Linux: export PATH="$HOME/.mtk/node/bin:$HOME/.mtk/bin:$PATH"
+Windows PowerShell: $env:Path = "$env:USERPROFILE\.mtk\node;$env:USERPROFILE\.mtk\bin;" + $env:Path
 Start local fakes in another terminal and leave that command running:
   mtk fake up
 Start the API from montaki-api with: npm run start:dev
